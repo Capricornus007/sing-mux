@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/sagernet/sing/common/atomic"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -39,8 +39,10 @@ func newH2MuxServer(conn net.Conn) *h2MuxServerSession {
 		inbound: make(chan net.Conn),
 		done:    make(chan struct{}),
 		server: http2.Server{
-			IdleTimeout:      idleTimeout,
-			MaxReadFrameSize: buf.BufferSize,
+			IdleTimeout:                  idleTimeout,
+			MaxReadFrameSize:             buf.BufferSize,
+			MaxConcurrentStreams:         1024,
+			MaxUploadBufferPerConnection: 16 << 20,
 		},
 	}
 	go func() {
@@ -202,6 +204,9 @@ func (s *h2MuxClientSession) MarkDead(conn *http2.ClientConn) {
 }
 
 func (s *h2MuxClientSession) Open() (net.Conn, error) {
+	if s.IsClosed() {
+		return nil, net.ErrClosed
+	}
 	pipeInReader, pipeInWriter := io.Pipe()
 	request := &http.Request{
 		Method: http.MethodConnect,
